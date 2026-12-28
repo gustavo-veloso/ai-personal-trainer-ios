@@ -1,8 +1,12 @@
-# B33: initial, owner-dispatched review of synthetic code only.
-# Install at .github/workflows/claude-b33.yml via a reviewed PR.
+# B33: bounded independent review of synthetic code only.
+# Automatic mode follows successful, secret-free CI; manual mode is the fallback.
 name: Claude B33 controlled review
 
 on:
+  workflow_run:
+    workflows: [B33 synthetic tests]
+    types: [completed]
+    branches: [poc/b33-synthetic-review]
   workflow_dispatch:
     inputs:
       pull_request:
@@ -26,15 +30,29 @@ jobs:
       github.repository == 'gustavo-veloso/ai-personal-trainer-ios' &&
       github.ref == 'refs/heads/main' &&
       github.actor == 'gustavo-veloso' &&
-      github.triggering_actor == 'gustavo-veloso'
+      github.triggering_actor == 'gustavo-veloso' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'workflow_run' &&
+        github.run_attempt == 1 &&
+        github.event.workflow_run.run_attempt == 1 &&
+        github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.head_branch == 'poc/b33-synthetic-review' &&
+        github.event.workflow_run.actor.login == 'gustavo-veloso' &&
+        github.event.workflow_run.triggering_actor.login == 'gustavo-veloso'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      actions: read
       contents: read
       pull-requests: read
       id-token: write
     outputs:
       result: ${{ steps.validate.outputs.result }}
+      pr: ${{ steps.prepare.outputs.pr }}
+      head_sha: ${{ steps.prepare.outputs.head_sha }}
+      ci_run: ${{ steps.prepare.outputs.ci_run }}
     steps:
       - name: Check PR identity and collect bounded synthetic diff
         id: prepare
@@ -42,15 +60,44 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          PR: ${{ inputs.pull_request }}
-          HEAD_SHA: ${{ inputs.head_sha }}
+          PR: ${{ github.event_name == 'workflow_run' && '3' || inputs.pull_request }}
+          HEAD_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.head_sha }}
+          CI_RUN: ${{ github.event.workflow_run.id }}
+          EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
           [[ "$PR" =~ ^[1-9][0-9]{0,8}$ ]]
           [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$EVENT" == workflow_run ]]; then
+            # The POC automatic budget is three first-attempt workflow runs total.
+            # Count skipped runs too: fail closed rather than extend the budget.
+            [[ "$PR" == 3 && "$CI_RUN" =~ ^[1-9][0-9]*$ ]]
+            [[ "$GITHUB_RUN_ATTEMPT" == 1 ]]
+            runs=$(gh api "repos/$REPO/actions/workflows/claude-b33.yml/runs?event=workflow_run&per_page=100")
+            jq -e --arg id "$GITHUB_RUN_ID" '
+              .total_count >= 1 and .total_count <= 3 and
+              any(.workflow_runs[]; (.id | tostring) == $id)
+            ' <<< "$runs" >/dev/null
+            ci_id=$(gh api "repos/$REPO/actions/workflows/b33-ci.yml" --jq '.id')
+            gh api "repos/$REPO/actions/runs/$CI_RUN" | jq -e \
+              --arg repo "$REPO" --arg sha "$HEAD_SHA" --arg id "$ci_id" '
+                (.workflow_id | tostring) == $id and
+                .status == "completed" and .conclusion == "success" and
+                .event == "pull_request" and .run_attempt == 1 and
+                .head_repository.full_name == $repo and .head_sha == $sha and
+                .head_branch == "poc/b33-synthetic-review" and
+                .actor.login == "gustavo-veloso" and .triggering_actor.login == "gustavo-veloso"
+              ' >/dev/null
+            gh api "repos/$REPO/actions/runs/$CI_RUN/jobs?per_page=100" | jq -e '
+              any(.jobs[]; .name == "test" and .conclusion == "success" and
+                any(.steps[]; .name == "Run synthetic tests" and .conclusion == "success"))
+            ' >/dev/null
+          else
+            [[ "$EVENT" == workflow_dispatch && -z "$CI_RUN" ]]
+          fi
           pr_json=$(gh api "repos/$REPO/pulls/$PR")
           jq -e --arg repo "$REPO" --arg sha "$HEAD_SHA" '
-            .state == "open" and .draft == false and
+            .state == "open" and .draft == false and .user.login == "gustavo-veloso" and
             .base.ref == "main" and .head.repo.full_name == $repo and
             (.head.ref | startswith("poc/b33-")) and
             .head.sha == $sha and (.changed_files >= 1 and .changed_files <= 5)
@@ -67,6 +114,10 @@ jobs:
           ' <<< "$files")
           [[ $(printf '%s' "$diff" | wc -c) -le 24000 ]]
           [[ $(gh api "repos/$REPO/pulls/$PR" --jq '.head.sha') == "$HEAD_SHA" ]]
+          if [[ "$EVENT" == workflow_run ]]; then
+            [[ $(jq -r '.head.ref' <<< "$pr_json") == poc/b33-synthetic-review ]]
+          fi
+          printf 'pr=%s\nhead_sha=%s\nci_run=%s\n' "$PR" "$HEAD_SHA" "$CI_RUN" >> "$GITHUB_OUTPUT"
           # Compact JSON is one physical line; no raw diff is printed to the log.
           printf 'diff=%s\n' "$diff" >> "$GITHUB_OUTPUT"
       - name: Check out trusted main commit only
@@ -169,14 +220,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          PR: ${{ inputs.pull_request }}
-          HEAD_SHA: ${{ inputs.head_sha }}
+          PR: ${{ needs.review.outputs.pr }}
+          HEAD_SHA: ${{ needs.review.outputs.head_sha }}
+          CI_RUN: ${{ needs.review.outputs.ci_run }}
           RESULT: ${{ needs.review.outputs.result }}
         run: |
           set -euo pipefail
           [[ "$PR" =~ ^[1-9][0-9]{0,8}$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
           gh api "repos/$REPO/pulls/$PR" | jq -e --arg sha "$HEAD_SHA" --arg repo "$REPO" '
-            .state == "open" and .head.sha == $sha and .head.repo.full_name == $repo and
+            .state == "open" and .draft == false and .user.login == "gustavo-veloso" and .head.sha == $sha and .head.repo.full_name == $repo and
             .base.ref == "main" and (.head.ref | startswith("poc/b33-"))
           ' >/dev/null
           python3 - <<'PY'
@@ -191,7 +243,12 @@ jobs:
                    f"Verdict: **{result['verdict']}**", '', '~~~text',
                    safe(result['summary'])]
           lines.extend(f"- {safe(item)}" for item in result['findings'])
-          lines.extend(['~~~', '', 'AI review only. CI and human approval are still required. No code was changed.'])
+          lines.extend(['~~~', ''])
+          if os.environ['CI_RUN']:
+              assert re.fullmatch(r'[1-9][0-9]*', os.environ['CI_RUN'])
+              lines.append(f"Independent test CI: {os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['CI_RUN']}")
+              lines.append('')
+          lines.append('AI review only. CI and human approval are still required. No code was changed.')
           with open('b33-review.md', 'w', encoding='utf-8') as file:
               file.write('\n'.join(lines) + '\n')
           PY
