@@ -15,6 +15,12 @@ class ClampTests(unittest.TestCase):
     def test_above_upper(self):
         self.assertEqual(clamp(11, 0, 10), 10)
 
+    def test_exact_lower_bound(self):
+        self.assertEqual(clamp(-5, -5, 5), -5)
+
+    def test_exact_upper_bound(self):
+        self.assertEqual(clamp(5, -5, 5), 5)
+
     def test_equal_bounds(self):
         self.assertEqual(clamp(8, 2, 2), 2)
 
