@@ -6,4 +6,6 @@ def clamp(value: int, lower: int, upper: int) -> int:
 
     Raise ValueError when lower is greater than upper.
     """
+    if lower > upper:
+        raise ValueError("lower must be less than or equal to upper")
     return max(lower, min(value, upper))
