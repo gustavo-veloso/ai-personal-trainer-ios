@@ -1,0 +1,56 @@
+# B04 preparation: one bounded, unsigned device archive check. No release or secrets.
+name: iOS release preflight
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: release-preflight-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  unsigned-archive:
+    if: >-
+      github.repository == 'gustavo-veloso/ai-personal-trainer-ios' &&
+      github.actor == 'gustavo-veloso' &&
+      github.triggering_actor == 'gustavo-veloso' &&
+      github.event.pull_request.user.login == 'gustavo-veloso' &&
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'chore/b04-release-preflight'
+    runs-on: macos-26
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out exact PR head
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Test release preparation
+        run: python3 -m unittest discover -s tests/release -v
+      - name: Archive unsigned Release for a physical iPhone
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED_HEAD" ]]
+          echo "Tested head: $EXPECTED_HEAD"
+          xcodebuild -version
+          xcodebuild -showsdks
+          archive="$RUNNER_TEMP/AITrainer-unsigned.xcarchive"
+          xcodebuild -project AITrainer.xcodeproj -scheme AITrainer \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath "$archive" -derivedDataPath "$RUNNER_TEMP/AITrainer-derived" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO archive
+          python3 scripts/release/check_archive.py "$archive"
+          xcrun lipo -verify_arch arm64 "$archive/Products/Applications/AITrainer.app/AITrainer"
+          echo 'Unsigned device archive verified; no signing, export, upload or installation.'
