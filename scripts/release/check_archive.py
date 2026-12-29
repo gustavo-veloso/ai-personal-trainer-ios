@@ -1,0 +1,47 @@
+"""Verify the minimum unsigned Phase 0 iPhone archive. No signing or network."""
+import argparse
+import plistlib
+from pathlib import Path
+
+
+def verify_archive(root: Path) -> None:
+    relative = "Applications/AITrainer.app"
+    with (root / "Info.plist").open("rb") as stream:
+        archive = plistlib.load(stream)
+    if archive.get("ApplicationProperties", {}).get("ApplicationPath") != relative:
+        raise ValueError("Expected an iOS application archive")
+    app = root / "Products" / relative
+    with (app / "Info.plist").open("rb") as stream:
+        info = plistlib.load(stream)
+    expected = {
+        "CFBundleIdentifier": "com.example.aipersonaltrainer",
+        "CFBundleShortVersionString": "0.0",
+        "CFBundleVersion": "1",
+        "MinimumOSVersion": "17.0",
+        "CFBundleSupportedPlatforms": ["iPhoneOS"],
+        "UIDeviceFamily": [1],
+        "CFBundleExecutable": "AITrainer",
+        "CFBundlePackageType": "APPL",
+    }
+    for name, value in expected.items():
+        if info.get(name) != value:
+            raise ValueError(f"Unexpected archive metadata: {name}")
+    if not (app / "AITrainer").is_file():
+        raise ValueError("Missing app executable")
+    if (app / "embedded.mobileprovision").exists() or (app / "_CodeSignature").exists():
+        raise ValueError("Preflight archive must not contain signing material")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", type=Path)
+    args = parser.parse_args()
+    try:
+        verify_archive(args.archive)
+    except (OSError, ValueError, TypeError, AttributeError, plistlib.InvalidFileException) as exc:
+        parser.exit(1, f"Archive validation failed: {exc}\n")
+    print("Archive metadata verified: placeholder bundle ID, version 0.0 (1), iOS 17.0, iPhoneOS.")
+
+
+if __name__ == "__main__":
+    main()
