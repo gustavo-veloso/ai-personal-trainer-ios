@@ -105,7 +105,8 @@ def check_archive(root, entitlements, certificate, profile, bundle_id, team_id):
     info = read_plist(app / "Info.plist")
     expected = {
         "CFBundleIdentifier": bundle_id,
-        "CFBundleShortVersionString": "0.0",
+        "CFBundleShortVersionString": "0.0.1",
+        "CFBundleDisplayName": "Upplus.ai",
         "CFBundleVersion": "1",
         "MinimumOSVersion": "17.0",
         "CFBundleSupportedPlatforms": ["iPhoneOS"],
@@ -115,6 +116,9 @@ def check_archive(root, entitlements, certificate, profile, bundle_id, team_id):
     }
     for name, value in expected.items():
         require(info.get(name) == value, "Unexpected archive metadata: " + name)
+    primary_icon = info.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon", {})
+    require(primary_icon.get("CFBundleIconName") == "AppIcon" and (app / "Assets.car").is_file(),
+            "Expected compiled AppIcon asset")
     require((app / "AITrainer").is_file(), "Missing app executable")
     require((app / "_CodeSignature").is_dir(), "Missing code signature")
     require((app / "embedded.mobileprovision").is_file(), "Missing embedded profile")

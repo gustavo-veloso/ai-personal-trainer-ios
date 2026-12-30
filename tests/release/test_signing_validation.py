@@ -92,12 +92,15 @@ class SigningTests(unittest.TestCase):
             (app / "_CodeSignature").mkdir()
             (app / "embedded.mobileprovision").touch()
             (app / "AITrainer").touch()
+            (app / "Assets.car").write_bytes(b"synthetic asset catalog")
             with (root / "Info.plist").open("wb") as stream:
                 plistlib.dump({"ApplicationProperties": {
                     "ApplicationPath": "Applications/AITrainer.app"}}, stream)
             info = {
                 "CFBundleIdentifier": BUNDLE_ID,
-                "CFBundleShortVersionString": "0.0",
+                "CFBundleShortVersionString": "0.0.1",
+                "CFBundleDisplayName": "Upplus.ai",
+                "CFBundleIcons": {"CFBundlePrimaryIcon": {"CFBundleIconName": "AppIcon"}},
                 "CFBundleVersion": "1",
                 "MinimumOSVersion": "17.0",
                 "CFBundleSupportedPlatforms": ["iPhoneOS"],
@@ -116,6 +119,10 @@ class SigningTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_archive(root, {**self.entitlements, "get-task-allow": True},
                               CERT, self.profile, BUNDLE_ID, TEAM)
+            (app / "Assets.car").unlink()
+            with self.assertRaises(ValueError):
+                check_archive(root, self.entitlements, CERT, self.profile, BUNDLE_ID, TEAM)
+            (app / "Assets.car").write_bytes(b"synthetic asset catalog")
             (app / "embedded.mobileprovision").unlink()
             with self.assertRaises(ValueError):
                 check_archive(root, self.entitlements, CERT, self.profile, BUNDLE_ID, TEAM)

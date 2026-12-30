@@ -3,15 +3,16 @@
 B04 signing validation is complete. B05 is not complete until the owner installs
 and opens the app on a physical iPhone. An upload is not authorized by this plan.
 
-## Proposed release identity
+## Release identity
 
 - Product/display name: Upplus.ai.
 - Version: 0.0.1; first build: 1. The three-component version meets Apple's
   documented bundle version format. Confirm that the first build number is
   unused before submission. Increase the build number for subsequent uploads.
 - Preserve the approved application identifier, device family and minimum iOS.
-- Include the owner-approved original 1024 x 1024 opaque RGB app icon in the
-  Xcode asset catalog. The icon candidate must be approved before inclusion.
+- Include the approved original 1024 x 1024 opaque RGB app icon in the
+  Xcode asset catalog. The owner approved the initial upward arrow and plus
+  design on 2026-12-30. The fitness-themed variants are deferred.
 - Keep the launch view minimal and localizable. Verify the app title and build
   label in both supported languages.
 

@@ -15,7 +15,8 @@ def verify_archive(root: Path) -> None:
         info = plistlib.load(stream)
     expected = {
         "CFBundleIdentifier": "com.gustavoveloso.aipersonaltrainer",
-        "CFBundleShortVersionString": "0.0",
+        "CFBundleShortVersionString": "0.0.1",
+        "CFBundleDisplayName": "Upplus.ai",
         "CFBundleVersion": "1",
         "MinimumOSVersion": "17.0",
         "CFBundleSupportedPlatforms": ["iPhoneOS"],
@@ -26,6 +27,9 @@ def verify_archive(root: Path) -> None:
     for name, value in expected.items():
         if info.get(name) != value:
             raise ValueError(f"Unexpected archive metadata: {name}")
+    primary_icon = info.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon", {})
+    if primary_icon.get("CFBundleIconName") != "AppIcon" or not (app / "Assets.car").is_file():
+        raise ValueError("Expected compiled AppIcon asset")
     if not (app / "AITrainer").is_file():
         raise ValueError("Missing app executable")
     if (app / "embedded.mobileprovision").exists() or (app / "_CodeSignature").exists():
@@ -40,7 +44,7 @@ def main() -> None:
         verify_archive(args.archive)
     except (OSError, ValueError, TypeError, AttributeError, plistlib.InvalidFileException) as exc:
         parser.exit(1, f"Archive validation failed: {exc}\n")
-    print("Archive metadata verified: registered bundle ID, version 0.0 (1), iOS 17.0, iPhoneOS.")
+    print("Archive metadata verified: registered bundle ID, version 0.0.1 (1), iOS 17.0, iPhoneOS.")
 
 
 if __name__ == "__main__":
