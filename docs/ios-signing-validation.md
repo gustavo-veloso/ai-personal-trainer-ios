@@ -13,9 +13,8 @@ an archive as an Actions artifact. A successful check does not grant release aut
 2. On the repository's protected `testflight` environment, confirm that the required
    reviewer is the owner, approval is required, administrator bypass is disabled, and only
    the `main` branch can deploy. The signing workflow checks the reviewer and branch policy
-   with read-only Actions API access. The environment API might not report the administrator
-   bypass setting; the owner must check it in the UI. Do not modify protection rules as a
-   workaround for a failed check.
+   with read-only Actions API access. It requires an explicit false administrator-bypass value.
+   If the API omits this field, validation stops. Do not weaken protection rules or the check.
 3. After the approved PR is merged, copy the exact approved `main` commit SHA.
 4. In Actions, select **iOS signing validation**, select **Run workflow**, select `main`,
    and enter the exact commit SHA. The first job has no signing credentials. The first job
@@ -40,6 +39,12 @@ an archive as an Actions artifact. A successful check does not grant release aut
 - Only the specific three signing inputs are passed to the signing step. The Apple upload
   credentials are not referenced. No credential values or account-specific configuration
   belong in source files, issue comments, shared logs, or artifacts.
+- The noninteractive macOS security CLI takes passwords in command arguments (see GitHub's
+  Apple signing guide). Other processes on that VM could inspect those arguments. The step
+  uses a fresh hosted runner, removes the secret variables from child environments, creates
+  a random temporary keychain password, and never prints or retains those arguments. The owner
+  must accept this residual runner-local exposure before approving signing. Do not use a
+  persistent or shared runner.
 - The environment's required approval is a separate decision from PR merge approval.
 - The signing job uses the macOS 15 runner and Xcode 26.3 from the validated unsigned preflight.
 - The signed archive is deliberately discarded. App icon, product name, release build number,
@@ -54,6 +59,6 @@ python3 -m unittest discover -s tests/release -v
 ```
 
 The synthetic checks cover input and archive checks, environment gate rules, and the workflow
-boundary. They do not demonstrate that real Apple signing inputs work. The actual signed
+boundary, including mocked platform-tool failure and cleanup paths. They do not demonstrate that real Apple signing inputs work. The actual signed
 archive result is the evidence of the protected validation.
 
