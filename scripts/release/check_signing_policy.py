@@ -9,8 +9,8 @@ OWNER = "gustavo-veloso"
 def validate_policy(environment, branches):
     if environment.get("name") != "testflight":
         raise ValueError("Unexpected environment")
-    if environment.get("can_admins_bypass") is True:
-        raise ValueError("Administrator bypass is enabled")
+    if environment.get("can_admins_bypass") is not False:
+        raise ValueError("Administrator bypass must be explicitly disabled")
     rules = environment.get("protection_rules", [])
     reviewer_rules = [r for r in rules if r.get("type") == "required_reviewers"]
     if len(reviewer_rules) != 1:
@@ -39,8 +39,7 @@ def main():
         validate_policy(json.loads(args.environment.read_text()), json.loads(args.branches.read_text()))
     except (OSError, ValueError, AttributeError, TypeError):
         parser.exit(1, "Environment policy check failed; signing is blocked.\n")
-    print("Required reviewer and main-only deployment policy verified.")
-    print("Confirm administrator bypass is disabled in the GitHub environment UI before approval.")
+    print("Required reviewer, disabled administrator bypass and main-only deployment policy verified.")
 
 
 if __name__ == "__main__":
