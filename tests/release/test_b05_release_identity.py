@@ -1,7 +1,11 @@
 """Validate the B05 icon source and release identity without signing or network."""
 import json
 from pathlib import Path
+import re
 import struct
+import subprocess
+import sys
+import textwrap
 import unittest
 import zlib
 
@@ -47,3 +51,63 @@ class ReleaseIdentityTests(unittest.TestCase):
         for language in ("en", "pt-BR"):
             strings = (ROOT / f"AITrainer/Resources/Localization/{language}.lproj/Localizable.strings").read_text()
             self.assertIn('"app.title" = "Upplus.ai";', strings)
+
+
+class SimulatorSelectionTests(unittest.TestCase):
+    """Execute the same selector used by the beta preparation workflow."""
+
+    @classmethod
+    def setUpClass(cls):
+        workflow = (ROOT / ".github/workflows/ios-beta-preparation.yml").read_text()
+        match = re.search(r"simctl list devices available -j \| python3 -c '([\s\S]*?)'\)", workflow)
+        if not match:
+            raise AssertionError("Cannot locate the simulator selector")
+        cls.selector = textwrap.dedent(match.group(1))
+
+    @staticmethod
+    def device(index, name="iPhone 17", available=True):
+        return {"name": name, "isAvailable": available,
+                "udid": f"00000000-0000-0000-0000-{index:012d}"}
+
+    def select(self, versions):
+        inventory = {"devices": {
+            "com.apple.CoreSimulator.SimRuntime." + runtime: devices
+            for runtime, devices in versions.items()
+        }}
+        return subprocess.run([sys.executable, "-c", self.selector],
+                              input=json.dumps(inventory), text=True, capture_output=True)
+
+    def test_selects_latest_compatible_runtime_numerically(self):
+        old, minor, latest = (self.device(i) for i in (1, 2, 3))
+        result = self.select({"iOS-9-3": [self.device(9)], "iOS-17-0": [old],
+                              "iOS-26-2": [minor], "iOS-26-10": [latest]})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), latest["udid"])
+
+    def test_patch_version_and_availability(self):
+        valid = self.device(1)
+        result = self.select({
+            "iOS-27-0": [self.device(2, available=False), self.device(3, name="iPad")],
+            "iOS-26-2": [self.device(4)],
+            "iOS-26-2-1": [valid, {"name": "iPhone 17", "isAvailable": True, "udid": "bad"}],
+            "watchOS-99-0": [self.device(5)],
+            "iOS-invalid": [self.device(6)]
+        })
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), valid["udid"])
+
+    def test_iOS_17_is_accepted(self):
+        valid = self.device(1, name="iPhone 15")
+        result = self.select({"iOS-17-0": [valid]})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), valid["udid"])
+
+    def test_no_compatible_iphone_fails_closed(self):
+        result = self.select({
+            "iOS-16-7": [self.device(1)],
+            "iOS-26-2": [self.device(2, name="iPad"), self.device(3, available=False)],
+            "tvOS-26-2": [self.device(4)]
+        })
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("No available iPhone simulator", result.stderr)

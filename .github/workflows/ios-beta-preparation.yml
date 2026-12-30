@@ -64,7 +64,31 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          device="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for runtime in sorted(d, reverse=True) if "iOS" in runtime for x in d[runtime] if x.get("isAvailable") and x.get("name", "").startswith("iPhone")))')"
+          if ! device="$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          runtime_pattern = re.compile(r"com\.apple\.CoreSimulator\.SimRuntime\.iOS-(\d+)-(\d+)(?:-(\d+))?")
+          udid_pattern = re.compile(r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}")
+          candidates = []
+          for runtime, devices in json.load(sys.stdin)["devices"].items():
+              match = runtime_pattern.fullmatch(runtime)
+              if not match:
+                  continue
+              version = tuple(int(part or 0) for part in match.groups())
+              if version < (17, 0, 0):
+                  continue
+              for item in devices:
+                  if item.get("isAvailable") is not True or not item.get("name", "").startswith("iPhone"):
+                      continue
+                  udid = item.get("udid")
+                  if isinstance(udid, str) and udid_pattern.fullmatch(udid):
+                      candidates.append((version, udid))
+          if not candidates:
+              sys.exit("No available iPhone simulator with iOS 17.0 or newer")
+          print(max(candidates)[1])
+          ')"; then
+            echo "Compatible iPhone simulator selection failed" >&2
+            exit 1
+          fi
           [[ "$device" =~ ^[0-9A-Fa-f-]{36}$ ]]
           xcodebuild -project AITrainer.xcodeproj -scheme AITrainer \
             -configuration Debug -destination "platform=iOS Simulator,id=$device" \
