@@ -1,19 +1,19 @@
 # Phase 0 — TestFlight preparation
 
 Status: proposed preparation for B04 (#10). B05 installation is not complete.
-The account owner submitted individual Apple Developer Program enrollment.
-Apple activation, final bundle ID and signing approval are pending.
+The owner registered the explicit App ID in the individual Apple Developer account.
+Account-specific signing approval and App Store Connect configuration are pending.
 
 ## What this change validates
 
 - Run the Release archive build for a generic physical iPhone on macOS.
-- Verify the exact PR SHA, the arm64 executable, and the provisional app metadata.
+- Verify the exact PR SHA, the arm64 executable, and the registered bundle ID and app metadata.
 - Test the proposed export-options generator with synthetic inputs.
 - Do not sign, export an IPA, upload a build, use an Apple API, create secrets, or publish artifacts.
 - Keep the existing B33 and iOS simulator/Claude review policies unchanged.
   The Claude workflow is still limited to PR #7. An expanded review policy requires separate approval.
 
-The preflight currently expects the provisional ID `com.example.aipersonaltrainer`,
+The preflight currently expects the registered ID `com.gustavoveloso.aipersonaltrainer`,
 version 0.0 (build 1), and minimum iOS 17.0. It runs only on the designated
 same-repository preparation branch, with read-only checkout and no credentials persisted.
 A successful archive does not establish installability or App Store acceptance.
@@ -24,10 +24,10 @@ Manual signing with an Apple Distribution certificate and an App Store Connect
 provisioning profile is the candidate. It separates certificate administration
 from upload access. No external signing service or Mac rental is proposed.
 
-1. Owner confirms active membership and approves the final explicit bundle ID.
-   Candidate: `com.gustavoveloso.aipersonaltrainer`. Do not register the placeholder.
-2. Owner registers an explicit App ID with only necessary capabilities and creates the
-   iOS app record in App Store Connect. Validate app name and version availability.
+1. Owner registered the explicit bundle ID `com.gustavoveloso.aipersonaltrainer`.
+   Verify membership details and account-specific signing before distribution.
+2. Owner creates the iOS app record in App Store Connect for that App ID.
+   Validate app name and version availability.
 3. Owner creates an Apple Distribution certificate from a CSR. The private key
    must remain under owner control, never generated or transmitted in chat or
    committed to Git. A Windows-compatible local OpenSSL procedure must be
@@ -84,7 +84,7 @@ by this proposal; the actual Apple and CI configuration is still unverified.
 - Add an approved original app icon and app icon asset catalog; the current
   launch-only Xcode project does not contain one. Verify Apple's actual upload
   requirements (including version/build and supported SDK) before B05.
-- Confirm the final bundle ID (update both app configurations and UI test ID);
+- Verify the registered bundle ID in both app configurations and the UI test ID;
   keep existing iOS 17.0 compatibility until an approved change.
 - Establish independent review for signing/release code; do not broaden Claude's
   existing privileged review policy as part of this preflight.
