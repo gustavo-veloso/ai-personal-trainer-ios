@@ -2,8 +2,10 @@
 # Run only in an approved, ephemeral macOS signing job. Never export or upload.
 set -euo pipefail
 umask 077
-: "$RUNNER_TEMP" "$APPLE_DISTRIBUTION_P12_BASE64" "$APPLE_DISTRIBUTION_P12_PASSWORD" "$APPLE_PROFILE_BASE64"
-: "$APPLE_BUNDLE_ID" "$APPLE_TEAM_ID" "$APPLE_PROFILE_NAME" "$DEVELOPER_DIR"
+: "${RUNNER_TEMP:?}" "${APPLE_DISTRIBUTION_P12_BASE64:?}" "${APPLE_DISTRIBUTION_P12_PASSWORD:?}" "${APPLE_PROFILE_BASE64:?}"
+: "${APPLE_BUNDLE_ID:?}" "${APPLE_TEAM_ID:?}" "${APPLE_PROFILE_NAME:?}" "${DEVELOPER_DIR:?}"
+# Keep input secrets in this shell, not in subprocess environments.
+export -n APPLE_DISTRIBUTION_P12_BASE64 APPLE_DISTRIBUTION_P12_PASSWORD APPLE_PROFILE_BASE64
 work="$(mktemp -d "$RUNNER_TEMP/upplus-signing.XXXXXX")"
 keychain="$work/signing.keychain-db"
 installed_profile=""
@@ -52,7 +54,7 @@ uuid="$(python3 scripts/release/check_signing.py profile \
 profile_dir="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
 mkdir -p "$profile_dir"
 profile_path="$profile_dir/$uuid.mobileprovision"
-[[ ! -e "$profile_path" ]] || fail 'A profile with the same identifier is already installed.'
+[[ ! -e "$profile_path" && ! -L "$profile_path" ]] || fail 'A profile with the same identifier is already installed.'
 # Mark the path before copying so that cleanup also removes a partial copy.
 installed_profile="$profile_path"
 cp "$work/profile.mobileprovision" "$installed_profile"
