@@ -22,7 +22,9 @@ jobs:
       github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.head.ref == 'chore/b05-release-preparation'
-    runs-on: macos-15
+    # Use the standard Intel runner to avoid the ARM64 host capacity constraint.
+    # The device archive still must contain ARM64 code.
+    runs-on: macos-15-intel
     timeout-minutes: 35
     permissions:
       contents: read
