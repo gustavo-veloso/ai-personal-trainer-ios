@@ -43,6 +43,30 @@ def check_entitlements(entitlements, bundle_id, team_id):
             "Debug entitlement is not permitted")
 
 
+def check_profile_allowlist(claims, allowed, team_id):
+    """Reject claims not authorized by the profile (Apple TN3125)."""
+    require(isinstance(claims, dict) and isinstance(allowed, dict),
+            "Invalid entitlement dictionary")
+    for name, claim in claims.items():
+        require(name in allowed, "App claims an entitlement absent from the profile")
+        permitted = allowed[name]
+        if isinstance(claim, list):
+            require(isinstance(permitted, list), "Entitlement type mismatch")
+            for item in claim:
+                exact = any(type(item) is type(value) and item == value
+                            for value in permitted)
+                # An explicit App ID may still have a team wildcard for keychain groups.
+                wildcard = (name == "keychain-access-groups"
+                            and isinstance(item, str) and "*" not in item
+                            and item.startswith(team_id + ".")
+                            and len(item) > len(team_id) + 1
+                            and team_id + ".*" in permitted)
+                require(exact or wildcard, "App claims an unauthorized entitlement value")
+        else:
+            require(type(claim) is type(permitted) and claim == permitted,
+                    "App claims an unauthorized entitlement value")
+
+
 def check_profile(profile, identities, bundle_id, team_id, profile_name, now=None):
     validate_configuration(bundle_id, team_id, profile_name)
     require(profile.get("Name") == profile_name, "Unexpected profile name")
@@ -95,6 +119,7 @@ def check_archive(root, entitlements, certificate, profile, bundle_id, team_id):
     require((app / "_CodeSignature").is_dir(), "Missing code signature")
     require((app / "embedded.mobileprovision").is_file(), "Missing embedded profile")
     check_entitlements(entitlements, bundle_id, team_id)
+    check_profile_allowlist(entitlements, profile.get("Entitlements"), team_id)
     require(certificate == profile["DeveloperCertificates"][0],
             "App signing certificate does not match profile")
 
