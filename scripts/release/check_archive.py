@@ -14,7 +14,7 @@ def verify_archive(root: Path) -> None:
     with (app / "Info.plist").open("rb") as stream:
         info = plistlib.load(stream)
     expected = {
-        "CFBundleIdentifier": "com.example.aipersonaltrainer",
+        "CFBundleIdentifier": "com.gustavoveloso.aipersonaltrainer",
         "CFBundleShortVersionString": "0.0",
         "CFBundleVersion": "1",
         "MinimumOSVersion": "17.0",
@@ -40,7 +40,7 @@ def main() -> None:
         verify_archive(args.archive)
     except (OSError, ValueError, TypeError, AttributeError, plistlib.InvalidFileException) as exc:
         parser.exit(1, f"Archive validation failed: {exc}\n")
-    print("Archive metadata verified: placeholder bundle ID, version 0.0 (1), iOS 17.0, iPhoneOS.")
+    print("Archive metadata verified: registered bundle ID, version 0.0 (1), iOS 17.0, iPhoneOS.")
 
 
 if __name__ == "__main__":
