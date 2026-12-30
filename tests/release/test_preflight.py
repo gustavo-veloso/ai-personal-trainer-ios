@@ -15,7 +15,7 @@ class ArchiveTests(unittest.TestCase):
         self.app = self.root / "Products/Applications/AITrainer.app"
         self.app.mkdir(parents=True)
         self.info = {
-            "CFBundleIdentifier": "com.example.aipersonaltrainer",
+            "CFBundleIdentifier": "com.gustavoveloso.aipersonaltrainer",
             "CFBundleShortVersionString": "0.0",
             "CFBundleVersion": "1",
             "MinimumOSVersion": "17.0",
