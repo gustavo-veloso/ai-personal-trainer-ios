@@ -92,8 +92,15 @@ jobs:
               (.patch | type == "string")
             ) then map({filename,status,patch}) else error("File outside B04 or unsupported patch") end
           ' <<< "$files")
-          [[ $(printf '%s' "$diff" | wc -c) -le 40000 ]]
-          [[ $(gh api "repos/$REPO/pulls/$PR" --jq '.head.sha') == "$HEAD_SHA" ]]
+          # Explicitly reject invalid inputs on both Bash 3.2 and newer shells.
+          if ! diff_bytes=$(printf '%s' "$diff" | wc -c) || ! [[ "$diff_bytes" -le 40000 ]]; then
+            echo "Review diff exceeds the allowed size or could not be measured" >&2
+            exit 1
+          fi
+          if ! current_head=$(gh api "repos/$REPO/pulls/$PR" --jq '.head.sha') || [[ "$current_head" != "$HEAD_SHA" ]]; then
+            echo "Review head changed or could not be verified" >&2
+            exit 1
+          fi
           printf 'pr=%s\nhead_sha=%s\nci_run=%s\n' "$PR" "$HEAD_SHA" "$CI_RUN" >> "$GITHUB_OUTPUT"
           printf 'diff=%s\n' "$diff" >> "$GITHUB_OUTPUT"
       - name: Check out trusted main commit only
