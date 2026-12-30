@@ -52,5 +52,5 @@ jobs:
             -archivePath "$archive" -derivedDataPath "$RUNNER_TEMP/AITrainer-derived" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO archive
           python3 scripts/release/check_archive.py "$archive"
-          xcrun lipo -verify_arch arm64 "$archive/Products/Applications/AITrainer.app/AITrainer"
+          xcrun lipo "$archive/Products/Applications/AITrainer.app/AITrainer" -verify_arch arm64
           echo 'Unsigned device archive verified; no signing, export, upload or installation.'
