@@ -1,16 +1,19 @@
 """Synthetic tests only. No real signing input or Apple service is used."""
+import base64
 import copy
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 import plistlib
 import re
 import sys
+import subprocess
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/release"))
-from check_signing import BUNDLE_ID, check_archive, check_profile, fingerprint
+from check_signing import BUNDLE_ID, check_archive, check_profile, check_profile_allowlist, fingerprint
 from check_signing_policy import validate_policy
 
 TEAM = "TESTTEAM01"
@@ -106,6 +109,9 @@ class SigningTests(unittest.TestCase):
                 plistlib.dump(info, stream)
             check_archive(root, self.entitlements, CERT, self.profile, BUNDLE_ID, TEAM)
             with self.assertRaises(ValueError):
+                check_archive(root, {**self.entitlements, "aps-environment": "production"},
+                              CERT, self.profile, BUNDLE_ID, TEAM)
+            with self.assertRaises(ValueError):
                 check_archive(root, self.entitlements, b"wrong", self.profile, BUNDLE_ID, TEAM)
             with self.assertRaises(ValueError):
                 check_archive(root, {**self.entitlements, "get-task-allow": True},
@@ -113,6 +119,89 @@ class SigningTests(unittest.TestCase):
             (app / "embedded.mobileprovision").unlink()
             with self.assertRaises(ValueError):
                 check_archive(root, self.entitlements, CERT, self.profile, BUNDLE_ID, TEAM)
+
+
+    def test_profile_entitlement_allowlist(self):
+        allowed = {"keychain-access-groups": [TEAM + ".*", "com.apple.token"],
+                   "aps-environment": "production", "extra-profile-only": True}
+        check_profile_allowlist({"keychain-access-groups": [TEAM + ".app"],
+                                 "aps-environment": "production"}, allowed, TEAM)
+        for claims in ({"keychain-access-groups": ["OTHER.app"]},
+                       {"aps-environment": "development"},
+                       {"other": True}, {"keychain-access-groups": TEAM + ".app"}):
+            with self.subTest(claims=claims), self.assertRaises(ValueError):
+                check_profile_allowlist(claims, allowed, TEAM)
+
+    def test_signing_script_failure_paths(self):
+        # Replace only platform tools; use the real shell and profile validator.
+        mock = r'''#!/usr/bin/env python3
+import base64, os, pathlib, shutil, sys
+tool = pathlib.Path(sys.argv[0]).name
+args = sys.argv[1:]
+assert not any(key in os.environ for key in (
+    "APPLE_DISTRIBUTION_P12_BASE64", "APPLE_DISTRIBUTION_P12_PASSWORD", "APPLE_PROFILE_BASE64"))
+with open(os.environ["EVENTS"], "a") as stream:
+    stream.write(tool + (":" + args[0] if tool == "security" else "") + "\n")
+if tool == "base64":
+    sys.stdout.buffer.write(base64.b64decode(sys.stdin.buffer.read(), validate=True))
+elif tool == "openssl":
+    print("synthetic-keychain-password")
+elif tool == "security":
+    if args[0] == "cms":
+        shutil.copyfile(os.environ["FIXTURE"], args[5])
+    elif args[0] == "find-identity":
+        print(os.environ["IDENTITIES"])
+elif tool == "xcodebuild":
+    assert pathlib.Path(os.environ["INSTALLED"]).is_file()
+    sys.exit(42)
+'''
+        for case in ("build-failure", "existing-profile", "empty-input"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                home, runner, bin_dir = (root / name for name in ("home", "runner", "bin"))
+                for folder in (home, runner, bin_dir):
+                    folder.mkdir()
+                for name in ("base64", "openssl", "security", "xcodebuild"):
+                    tool = bin_dir / name
+                    tool.write_text(mock)
+                    tool.chmod(0o700)
+                fixture = root / "profile.plist"
+                profile = {**self.profile, "ExpirationDate": datetime(2099, 1, 1)}
+                fixture.write_bytes(plistlib.dumps(profile))
+                installed = (home / "Library/Developer/Xcode/UserData/Provisioning Profiles"
+                             / (UUID + ".mobileprovision"))
+                if case == "existing-profile":
+                    installed.parent.mkdir(parents=True)
+                    installed.write_bytes(b"existing")
+                events = root / "events"
+                encoded = base64.b64encode(b"synthetic").decode()
+                env = dict(os.environ, PATH=str(bin_dir) + os.pathsep + os.environ["PATH"],
+                           HOME=str(home), RUNNER_TEMP=str(runner), DEVELOPER_DIR=str(root),
+                           APPLE_DISTRIBUTION_P12_BASE64=encoded, APPLE_PROFILE_BASE64=encoded,
+                           APPLE_DISTRIBUTION_P12_PASSWORD="synthetic-password",
+                           APPLE_BUNDLE_ID=BUNDLE_ID, APPLE_TEAM_ID=TEAM, APPLE_PROFILE_NAME=NAME,
+                           EVENTS=str(events), FIXTURE=str(fixture),
+                           IDENTITIES=self.identities, INSTALLED=str(installed))
+                if case == "empty-input":
+                    env["APPLE_DISTRIBUTION_P12_PASSWORD"] = ""
+                result = subprocess.run(["bash", "scripts/release/validate_signing.sh"],
+                                        cwd=ROOT, env=env, capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("synthetic-password", result.stdout + result.stderr)
+                self.assertEqual(list(runner.iterdir()), [])
+                if case == "empty-input":
+                    self.assertFalse(events.exists())
+                    continue
+                log = events.read_text().splitlines()
+                self.assertIn("security:delete-keychain", log)
+                if case == "existing-profile":
+                    self.assertEqual(installed.read_bytes(), b"existing")
+                    self.assertNotIn("xcodebuild", log)
+                    self.assertIn("already installed", result.stderr)
+                else:
+                    self.assertIn("xcodebuild", log)
+                    self.assertIn("Signed Xcode archive failed", result.stderr)
+                    self.assertFalse(installed.exists())
 
 
 class PolicyTests(unittest.TestCase):
@@ -137,6 +226,8 @@ class PolicyTests(unittest.TestCase):
     def test_unsafe_environment(self):
         for key, value in [
             ("can_admins_bypass", True),
+            ("can_admins_bypass", None),
+            ("can_admins_bypass", "false"),
             ("protection_rules", []),
             ("deployment_branch_policy", None),
             ("name", "other"),
@@ -144,6 +235,10 @@ class PolicyTests(unittest.TestCase):
             with self.subTest(key=key):
                 with self.assertRaises(ValueError):
                     validate_policy({**self.env, key: value}, self.branches)
+        missing = self.env.copy()
+        del missing["can_admins_bypass"]
+        with self.assertRaises(ValueError):
+            validate_policy(missing, self.branches)
         wrong = copy.deepcopy(self.env)
         wrong["protection_rules"][0]["reviewers"][0]["reviewer"]["login"] = "other"
         with self.assertRaises(ValueError):
