@@ -87,6 +87,10 @@ class OwnerOnlyUploadReviewPolicyTests(unittest.TestCase):
                         "github.run_attempt == 1", "persist-credentials: false",
                         "--max-turns 3", "owner-only upload preparation"):
             self.assertIn(setting, self.source)
+        self.assertIn("--json-schema", self.source)
+        self.assertIn('additionalProperties":false', self.source)
+        self.assertIn('--disallowedTools "Read,mcp__*"', self.source)
+        self.assertIn(".total_count <= 3", self.source)
         self.assertEqual(self.source.count("secrets."), 1)
         self.assertIn("secrets.CLAUDE_CODE_OAUTH_TOKEN", self.source)
         for forbidden in ("environment:", "pull-requests: write", "contents: write",
@@ -135,29 +139,71 @@ class OwnerOnlyUploadReviewPolicyTests(unittest.TestCase):
     def test_result_validator(self):
         approved = {"verdict":"APPROVE","summary":"Synthetic review","findings":[]}
         changes = {"verdict":"CHANGES_REQUESTED","summary":"Synthetic finding","findings":["fix fixture"]}
-        for case, result, tool_use, valid in (
-            ("approve", approved, False, True), ("changes", changes, False, True),
-            ("bad_approval", dict(approved, findings=["unexpected"]), False, False),
-            ("empty_changes", dict(changes, findings=[]), False, False),
-            ("bad_schema", dict(approved, unknown=True), False, False),
-            ("tool_use", approved, True, False)):
+        def final(value):
+            return {"type":"result","subtype":"success","is_error":False,"structured_output":value}
+        def tool(name, value):
+            return {"type":"assistant","message":{"content":[{"type":"tool_use","name":name,"input":value}]}}
+        cases = (
+            ("approve", [final(approved)], None),
+            ("changes", [final(changes)], None),
+            ("structured_output", [tool("StructuredOutput", approved), final(approved)], None),
+            ("structured_retry", [tool("StructuredOutput", {"verdict":"bad"}),
+                                  tool("StructuredOutput", changes), final(changes)], None),
+            ("legacy_text", [{"type":"result","subtype":"success","is_error":False,
+                              "result":json.dumps(approved)}], "MISSING_STRUCTURED_RESULT"),
+            ("bad_approval", [final(dict(approved, findings=["unexpected"]))], "VERDICT_FINDINGS_MISMATCH"),
+            ("empty_changes", [final(dict(changes, findings=[]))], "VERDICT_FINDINGS_MISMATCH"),
+            ("bad_schema", [final(dict(approved, unknown=True))], "INVALID_RESULT_KEYS"),
+            ("bad_verdict", [final(dict(approved, verdict="OTHER"))], "INVALID_VERDICT"),
+            ("summary_length", [final(dict(approved, summary="x"*1201))], "INVALID_SUMMARY_LENGTH"),
+            ("finding_length", [final(dict(changes, findings=["x"*801]))], "INVALID_FINDING_LENGTH"),
+            ("finding_count", [final(dict(changes, findings=["fixture"]*6))], "INVALID_FINDINGS_COUNT"),
+            ("tool_use", [tool("Read", {"path":"SYNTHETIC_PRIVATE_SENTINEL"}), final(approved)],
+             "OPERATIONAL_TOOL_USE"),
+            ("mcp_use", [tool("mcp__example", {}), final(approved)], "OPERATIONAL_TOOL_USE"),
+            ("bash_use", [tool("Bash", {}), final(approved)], "OPERATIONAL_TOOL_USE"),
+            ("mismatch", [tool("StructuredOutput", changes), final(approved)], "STRUCTURED_RESULT_MISMATCH"),
+            ("too_many_emissions", [tool("StructuredOutput", approved)]*4+[final(approved)],
+             "TOO_MANY_STRUCTURED_EMISSIONS"),
+            ("multiple_results", [final(approved), final(changes)], "RESULT_COUNT"),
+            ("failed_sdk", [dict(final(approved), subtype="error_max_turns", is_error=True)],
+             "SDK_RESULT_NOT_SUCCESS"),
+        )
+        for case, messages, error in cases:
             with self.subTest(case=case), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
                 execution = root / "claude-execution-output.json"
-                messages = [{"type":"result","subtype":"success","is_error":False,
-                             "result":json.dumps(result)}]
-                if tool_use:
-                    messages.insert(0, {"type":"assistant","message":{"content":[{"type":"tool_use"}]}})
                 execution.write_text(json.dumps(messages), encoding="utf-8")
                 output = root / "output"
                 env = dict(os.environ, EXECUTION_FILE=str(execution), CONCLUSION="success",
                            RUNNER_TEMP=str(root), GITHUB_OUTPUT=str(output))
-                run = subprocess.run(["bash"], input=self.blocks[1], text=True,
-                                     env=env, capture_output=True)
+                run = subprocess.run(["bash"], input=self.blocks[1], text=True, env=env, capture_output=True)
+                valid = error is None
                 self.assertEqual(run.returncode == 0, valid, run.stderr)
                 self.assertEqual(output.exists(), valid)
+                self.assertNotIn("SYNTHETIC_PRIVATE_SENTINEL", run.stdout+run.stderr)
                 if valid:
-                    self.assertEqual(json.loads(output.read_text().split("=",1)[1]), result)
+                    self.assertEqual(json.loads(output.read_text().split("=",1)[1]), messages[-1]["structured_output"])
+                else:
+                    self.assertIn("Review validation blocked: "+error, run.stderr)
+
+    def test_invalid_json_reports_only_safe_reason(self):
+        for payload, reason in (
+            ("SYNTHETIC_PRIVATE_SENTINEL", "INVALID_EXECUTION_JSON"),
+            ('[{"type":"result","type":"other"}]', "DUPLICATE_JSON_KEY"),
+        ):
+            with self.subTest(reason=reason), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                execution = root / "claude-execution-output.json"
+                execution.write_text(payload, encoding="utf-8")
+                output = root / "output"
+                env = dict(os.environ, EXECUTION_FILE=str(execution), CONCLUSION="success",
+                           RUNNER_TEMP=str(root), GITHUB_OUTPUT=str(output))
+                run = subprocess.run(["bash"], input=self.blocks[1], text=True, env=env, capture_output=True)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertFalse(output.exists())
+                self.assertIn(reason, run.stderr)
+                self.assertNotIn("SYNTHETIC_PRIVATE_SENTINEL", run.stdout+run.stderr)
 
 
 if __name__ == "__main__":
