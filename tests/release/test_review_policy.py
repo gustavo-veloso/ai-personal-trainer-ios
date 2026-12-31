@@ -105,6 +105,10 @@ class TestReviewPolicy(unittest.TestCase):
                 else:
                     self.assertNotEqual(ran.returncode, 0)
                     self.assertFalse(output.exists())
+                    if case == "size":
+                        self.assertIn("Review diff exceeds the allowed size", ran.stderr)
+                    elif case == "stale":
+                        self.assertIn("Review head changed", ran.stderr)
 
 
 if __name__ == "__main__":

@@ -16,7 +16,9 @@ class ArchiveTests(unittest.TestCase):
         self.app.mkdir(parents=True)
         self.info = {
             "CFBundleIdentifier": "com.gustavoveloso.aipersonaltrainer",
-            "CFBundleShortVersionString": "0.0",
+            "CFBundleShortVersionString": "0.0.1",
+            "CFBundleDisplayName": "Upplus.ai",
+            "CFBundleIcons": {"CFBundlePrimaryIcon": {"CFBundleIconName": "AppIcon"}},
             "CFBundleVersion": "1",
             "MinimumOSVersion": "17.0",
             "CFBundleSupportedPlatforms": ["iPhoneOS"],
@@ -26,6 +28,7 @@ class ArchiveTests(unittest.TestCase):
         }
         self.write_info()
         (self.app / "AITrainer").write_bytes(b"synthetic test only")
+        (self.app / "Assets.car").write_bytes(b"synthetic asset catalog")
         (self.root / "Info.plist").write_bytes(plistlib.dumps({
             "ApplicationProperties": {"ApplicationPath": "Applications/AITrainer.app"}
         }))
@@ -41,6 +44,8 @@ class ArchiveTests(unittest.TestCase):
             ("CFBundleIdentifier", "com.other.app"),
             ("CFBundleShortVersionString", "9.0"),
             ("CFBundleVersion", "2"),
+            ("CFBundleDisplayName", "Wrong"),
+            ("CFBundleIcons", {"CFBundlePrimaryIcon": {"CFBundleIconName": "Wrong"}}),
             ("MinimumOSVersion", "26.0"),
             ("CFBundleSupportedPlatforms", ["iPhoneSimulator"]),
             ("UIDeviceFamily", [1, 2]),
@@ -53,6 +58,11 @@ class ArchiveTests(unittest.TestCase):
                     verify_archive(self.root)
                 self.info[key] = original
                 self.write_info()
+
+    def test_missing_compiled_icon(self):
+        (self.app / "Assets.car").unlink()
+        with self.assertRaises(ValueError):
+            verify_archive(self.root)
 
     def test_missing_executable(self):
         (self.app / "AITrainer").unlink()
