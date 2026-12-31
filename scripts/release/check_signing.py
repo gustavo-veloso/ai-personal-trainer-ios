@@ -101,7 +101,10 @@ def check_archive(root, entitlements, certificate, profile, bundle_id, team_id):
     archive = read_plist(root / "Info.plist")
     require(archive.get("ApplicationProperties", {}).get("ApplicationPath") == APP_PATH,
             "Expected an iOS application archive")
-    app = root / "Products" / APP_PATH
+    check_app(root / "Products" / APP_PATH, entitlements, certificate, profile, bundle_id, team_id)
+
+
+def check_app(app, entitlements, certificate, profile, bundle_id, team_id):
     info = read_plist(app / "Info.plist")
     expected = {
         "CFBundleIdentifier": bundle_id,
@@ -130,10 +133,11 @@ def check_archive(root, entitlements, certificate, profile, bundle_id, team_id):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["profile", "archive"])
+    parser.add_argument("mode", choices=["profile", "archive", "app"])
     parser.add_argument("--profile", required=True, type=Path)
     parser.add_argument("--identities", type=Path)
     parser.add_argument("--archive", type=Path)
+    parser.add_argument("--app", type=Path)
     parser.add_argument("--entitlements", type=Path)
     parser.add_argument("--certificate", type=Path)
     args = parser.parse_args()
@@ -146,10 +150,14 @@ def main():
                              bundle_id, team_id, profile_name)
         if args.mode == "profile":
             print(uuid)
-        else:
+        elif args.mode == "archive":
             check_archive(args.archive, read_plist(args.entitlements),
                           args.certificate.read_bytes(), profile, bundle_id, team_id)
             print("Signed archive metadata, entitlements and certificate verified.")
+        else:
+            check_app(args.app, read_plist(args.entitlements),
+                      args.certificate.read_bytes(), profile, bundle_id, team_id)
+            print("Exported app metadata, entitlements and certificate verified.")
     except (OSError, KeyError, ValueError, TypeError, AttributeError, plistlib.InvalidFileException):
         # Do not expose input values, filenames, certificate subjects or exception data.
         parser.exit(1, "Signing validation failed. Check the protected signing configuration.\n")
