@@ -1,0 +1,48 @@
+# Secret-free CI for the isolated B05 owner-only upload preparation PR.
+name: B05 owner-only upload preparation CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: b05-owner-only-upload-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  upload-tests:
+    if: >-
+      github.repository == 'gustavo-veloso/ai-personal-trainer-ios' &&
+      github.actor == 'gustavo-veloso' &&
+      github.triggering_actor == 'gustavo-veloso' &&
+      github.event.pull_request.user.login == 'gustavo-veloso' &&
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'chore/b05-owner-only-upload'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out exact PR head
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Test release and upload policy with synthetic data
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED_HEAD" ]]
+          command -v jq >/dev/null
+          for script in scripts/release/signed_archive.sh scripts/release/validate_signing.sh scripts/release/validate_export.sh scripts/release/verified_export.sh scripts/release/upload_internal.sh; do
+            bash -n "$script"
+          done
+          python3 -m unittest discover -s tests/release -v
