@@ -46,10 +46,12 @@ tool = pathlib.Path(sys.argv[0]).name
 args = sys.argv[1:]
 case = os.environ["CASE"]
 assert not any(key in os.environ for key in (
-    "APPLE_DISTRIBUTION_P12_BASE64", "APPLE_DISTRIBUTION_P12_PASSWORD", "APPLE_PROFILE_BASE64"))
+    "APPLE_DISTRIBUTION_P12_BASE64", "APPLE_DISTRIBUTION_P12_PASSWORD", "APPLE_PROFILE_BASE64", "ASC_API_PRIVATE_KEY"))
 record = tool + (":" + args[0] if tool in ("security", "codesign") else "")
 if tool == "xcodebuild":
     record += ":export" if "-exportArchive" in args else (":help" if "-help" in args else ":archive")
+if tool == "xcrun" and args[0] == "altool":
+    record += ":" + args[1]
 with open(os.environ["EVENTS"], "a") as stream:
     stream.write(record + "\n")
 if tool == "base64":
@@ -65,7 +67,7 @@ elif tool == "xcodebuild":
     assert "-allowProvisioningUpdates" not in args
     assert not any("authenticationKey" in arg for arg in args)
     if "-help" in args:
-        print("testFlightInternalTestingOnly" if case != "no_internal_option" else "other option")
+        print("testFlightInternalTestingOnly" if case not in ("no_internal_option", "upload_no_internal_option") else "other option")
     elif "-exportArchive" in args:
         assert pathlib.Path(os.environ["INSTALLED"]).is_file()
         options = plistlib.loads(pathlib.Path(args[args.index("-exportOptionsPlist")+1]).read_bytes())
@@ -92,7 +94,7 @@ elif tool == "xcodebuild":
                     info = plistlib.loads(payload)
                     info["CFBundleVersion"] = "2"
                     payload = plistlib.dumps(info)
-                if case == "wrong_profile" and relative.endswith("embedded.mobileprovision"):
+                if case in ("wrong_profile", "upload_wrong_profile") and relative.endswith("embedded.mobileprovision"):
                     payload = b"wrong"
                 ipa.writestr(relative, payload)
     else:
@@ -117,6 +119,19 @@ elif tool == "codesign":
         pathlib.Path("codesign0").write_bytes(
             b"wrong" if is_export and case == "wrong_certificate" else pathlib.Path(os.environ["CERT"]).read_bytes())
 elif tool == "xcrun":
+    if args[0] == "altool":
+        if args[1] == "--help":
+            print("--validate-app --upload-app --apiKey --apiIssuer")
+        else:
+            assert args[1] in ("--validate-app", "--upload-app")
+            assert pathlib.Path(args[args.index("-f")+1]).is_file()
+            key = pathlib.Path(os.environ["API_PRIVATE_KEYS_DIR"])/("AuthKey_"+args[args.index("--apiKey")+1]+".p8")
+            assert key.read_text() == "synthetic-upload-key\n"
+            assert key.stat().st_mode & 0o777 == 0o600
+            if case == "upload_validation_failure" and args[1] == "--validate-app":
+                sys.exit(1)
+            if case == "upload_failure" and args[1] == "--upload-app":
+                sys.exit(1)
     if "/extracted/" in " ".join(args) and case == "wrong_arch":
         sys.exit(1)
 elif tool == "ditto":
@@ -170,7 +185,9 @@ class InternalExportTests(unittest.TestCase):
 
     def test_mocked_sign_and_export_cleanup(self):
         cases = ("valid", "signing_only", "export_failure", "no_internal_option", "missing_asset",
-                 "wrong_metadata", "wrong_profile", "wrong_signature", "wrong_certificate", "wrong_arch")
+                 "wrong_metadata", "wrong_profile", "wrong_signature", "wrong_certificate", "wrong_arch",
+                 "upload_valid", "upload_validation_failure", "upload_failure", "upload_no_internal_option",
+                 "upload_wrong_profile", "upload_denied", "upload_bad_key_id", "upload_wrong_sha")
         for case in cases:
             with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
@@ -196,17 +213,37 @@ class InternalExportTests(unittest.TestCase):
                            CERT=str(root/"cert"), INSTALLED=str(installed),
                            IDENTITIES=f'1) {fingerprint(CERT)} "Apple Distribution: Synthetic"')
                 script = "validate_signing.sh" if case == "signing_only" else "validate_export.sh"
+                if case.startswith("upload_"):
+                    script = "upload_internal.sh"
+                    env.update(GITHUB_ACTIONS="true", GITHUB_REPOSITORY="gustavo-veloso/ai-personal-trainer-ios",
+                               GITHUB_REF="refs/heads/main", GITHUB_EVENT_NAME="workflow_dispatch",
+                               GITHUB_ACTOR="gustavo-veloso", GITHUB_TRIGGERING_ACTOR="gustavo-veloso",
+                               GITHUB_RUN_ATTEMPT="1", CONFIRMATION="UPLOAD_INTERNAL_ONLY_BUILD_1",
+                               OWNER_ONLY_CONFIRMED="false" if case == "upload_denied" else "true",
+                               EXPECTED_SHA="b"*40 if case == "upload_wrong_sha" else "a"*40, GITHUB_SHA="a"*40,
+                               ASC_API_KEY_ID="../invalid" if case == "upload_bad_key_id" else "TESTKEY001",
+                               ASC_API_ISSUER_ID="00000000-0000-4000-8000-000000000001",
+                               ASC_API_PRIVATE_KEY="synthetic-upload-key")
                 run = subprocess.run(["bash", "scripts/release/"+script], cwd=ROOT, env=env,
                                      capture_output=True, text=True)
-                self.assertEqual(run.returncode == 0, case in ("valid", "signing_only"),
+                self.assertEqual(run.returncode == 0, case in ("valid", "signing_only", "upload_valid"),
                                  run.stdout+run.stderr)
                 self.assertNotIn("synthetic-password", run.stdout+run.stderr)
+                self.assertNotIn("synthetic-upload-key", run.stdout+run.stderr)
                 self.assertEqual(list(runner.iterdir()), [])
                 self.assertFalse(installed.exists())
+                if case in ("upload_denied", "upload_bad_key_id", "upload_wrong_sha"):
+                    self.assertFalse((root/"events").exists())
+                    continue
                 log = (root/"events").read_text().splitlines()
+                self.assertEqual(log.count("xcrun:--upload-app"), int(case in ("upload_valid", "upload_failure")))
+                self.assertEqual(log.count("xcrun:--validate-app"), int(case in (
+                    "upload_valid", "upload_validation_failure", "upload_failure")))
+                if "xcrun:--upload-app" in log:
+                    self.assertLess(log.index("xcrun:--validate-app"), log.index("xcrun:--upload-app"))
                 self.assertIn("security:delete-keychain", log)
                 self.assertIn("xcodebuild:archive", log)
-                self.assertEqual("xcodebuild:export" in log, case not in ("signing_only", "no_internal_option"))
+                self.assertEqual("xcodebuild:export" in log, case not in ("signing_only", "no_internal_option", "upload_no_internal_option"))
                 if case == "valid":
                     self.assertIn("Local internal-only IPA verified", run.stdout)
 
@@ -273,7 +310,11 @@ esac
         for forbidden in ("secrets.", "environment: testflight", "id-token: write", "actions: write"):
             self.assertNotIn(forbidden, ci)
         shell = (ROOT/"scripts/release/validate_export.sh").read_text()
-        self.assertIn("-exportArchive", shell)
+        self.assertIn("source scripts/release/verified_export.sh", shell)
+        shared = (ROOT/"scripts/release/verified_export.sh").read_text()
+        self.assertIn("-exportArchive", shared)
+        self.assertNotIn("altool", shared)
+        self.assertNotIn("ASC_API_", shared)
         for value in ("-allowProvisioningUpdates", "altool", "iTMSTransporter", "upload-artifact"):
             self.assertNotIn(value, shell)
         for name in ("signed_archive.sh", "validate_signing.sh", "validate_export.sh"):
