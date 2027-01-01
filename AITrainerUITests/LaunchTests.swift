@@ -32,9 +32,17 @@ final class LaunchTests: XCTestCase {
         app.tabBars.buttons["Goals"].tap()
         XCTAssertTrue(app.buttons["Archive goal"].waitForExistence(timeout: 5))
         app.tabBars.buttons["Exercises"].tap()
-        let item = app.staticTexts["Incline dumbbell press"]
-        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        let item = app.descendants(matching: .any)
+            .matching(identifier: "catalog-A7100100-0000-4000-8000-000000000001").firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 15), "Exercise navigation link must exist")
         item.tap()
-        XCTAssertTrue(app.staticTexts["Per dumbbell"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Incline dumbbell press"].waitForExistence(timeout: 15),
+                      "Exercise detail must open")
+        // SwiftUI LabeledContent can expose a combined accessibility label
+        // or a separate value, depending on the iOS version.
+        let basis = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS[c] %@ OR value == %@", "Per dumbbell", "Per dumbbell"
+        )).firstMatch
+        XCTAssertTrue(basis.waitForExistence(timeout: 15), "Detail must report the per-dumbbell load basis")
     }
 }
