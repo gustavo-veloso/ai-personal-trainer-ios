@@ -37,4 +37,37 @@ final class LaunchTests: XCTestCase {
         item.tap()
         XCTAssertTrue(app.staticTexts["Per dumbbell"].waitForExistence(timeout: 5))
     }
+
+    func testManualWorkoutRestAndHistoryAfterRelaunch() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["app-title"].waitForExistence(timeout: 10))
+        app.tabBars.buttons["Workout"].tap()
+        app.buttons["workout-add"].tap()
+        XCTAssertTrue(app.buttons["plan-exercise"].waitForExistence(timeout: 5))
+        app.buttons["plan-exercise"].tap()
+        app.buttons["Incline dumbbell press"].tap()
+        app.buttons["plan-add"].tap()
+        app.buttons["workout-start"].tap()
+        let reps = app.textFields["set-reps-1"]
+        XCTAssertTrue(reps.waitForExistence(timeout: 5))
+        reps.tap()
+        reps.typeText("10")
+        app.buttons["set-confirm-1"].tap()
+        XCTAssertTrue(app.buttons["rest-next"].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["app-title"].waitForExistence(timeout: 10))
+        app.tabBars.buttons["Workout"].tap()
+        XCTAssertTrue(app.buttons["rest-next"].waitForExistence(timeout: 5))
+        app.buttons["rest-next"].tap()
+        let finish = app.buttons["workout-finish"]
+        if !finish.isHittable { app.swipeUp() }
+        finish.tap()
+        app.buttons["Save completed sets"].tap()
+        app.buttons["workout-history"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["history-session"].firstMatch.waitForExistence(timeout: 5))
+    }
 }

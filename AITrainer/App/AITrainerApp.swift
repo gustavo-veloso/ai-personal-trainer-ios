@@ -4,7 +4,7 @@ import SwiftUI
 @main
 struct AITrainerApp: App {
     private let container = try? ModelContainer(
-        for: LocalProfileRecord.self,
+        for: LocalProfileRecord.self, LocalWorkoutRecord.self,
         configurations: ModelConfiguration(cloudKitDatabase: .none)
     )
 
