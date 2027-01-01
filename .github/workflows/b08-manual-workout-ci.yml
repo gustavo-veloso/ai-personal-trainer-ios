@@ -3,7 +3,7 @@ name: B08 manual workout CI
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
     branches: [main, feat/b07-profile-catalog]
 
 permissions: {}

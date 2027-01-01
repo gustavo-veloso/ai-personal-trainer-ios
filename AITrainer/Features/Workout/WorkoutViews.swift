@@ -387,34 +387,59 @@ private struct RestTimerCard: View {
     let next: () -> Void
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let elapsed = timer.elapsed(at: context.date)
-            let seconds = elapsed ?? 0
-            let overtime = max(0, seconds - timer.target.seconds)
-            let remaining = max(0, timer.target.seconds - seconds)
-            let color: Color = overtime > 0 ? .red : .green
-            VStack(alignment: .leading, spacing: 9) {
-                HStack {
-                    Text(language.text("Rest", "Descanso")).font(.headline)
-                    Spacer()
-                    Text(overtime > 0 ? "+" + time(overtime) : time(remaining))
-                        .font(.title.bold()).monospacedDigit().foregroundStyle(color)
-                        .accessibilityIdentifier("rest-countdown")
-                }
-                ProgressView(value: Double(remaining), total: Double(timer.target.seconds)).tint(color)
-                Text(language.text("Elapsed", "Decorrido") + ": " + time(seconds) + " · " +
-                     language.text("Target", "Alvo") + ": " + time(timer.target.seconds))
-                    .font(.caption).foregroundStyle(.secondary)
-                if elapsed == nil { Text(language.text("Check device clock", "Verifique o relógio do aparelho")).foregroundStyle(.red) }
-                Button(language.text("Start next set", "Iniciar próxima série"), action: next)
-                    .buttonStyle(.borderedProminent).disabled(elapsed == nil)
-                    .accessibilityIdentifier("rest-next")
-            }
-            .padding(14).background(color.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
+        TimelineView(.periodic(from: Date(), by: 1.0)) { context in
+            RestTimerSnapshot(timer: timer, date: context.date, language: language, next: next)
         }
     }
+}
 
-    private func time(_ value: Int) -> String { String(format: "%02d:%02d", value / 60, value % 60) }
+private struct RestTimerSnapshot: View {
+    let timer: ActiveRest
+    let date: Date
+    let language: AppLanguage
+    let next: () -> Void
+
+    private var elapsed: Int? { timer.elapsed(at: date) }
+    private var seconds: Int { elapsed ?? 0 }
+    private var overtime: Int { max(0, seconds - timer.target.seconds) }
+    private var remaining: Int { max(0, timer.target.seconds - seconds) }
+    private var color: Color { overtime > 0 ? .red : .green }
+    private var countdown: String { overtime > 0 ? "+" + formatTime(overtime) : formatTime(remaining) }
+    private var detail: String {
+        let elapsedLabel = language.text("Elapsed", "Decorrido")
+        let targetLabel = language.text("Target", "Alvo")
+        return "\(elapsedLabel): \(formatTime(seconds)) · \(targetLabel): \(formatTime(timer.target.seconds))"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Text(language.text("Rest", "Descanso")).font(.headline)
+                Spacer()
+                Text(countdown)
+                    .font(.title.bold())
+                    .monospacedDigit()
+                    .foregroundStyle(color)
+                    .accessibilityIdentifier("rest-countdown")
+            }
+            ProgressView(value: Double(remaining), total: Double(timer.target.seconds))
+                .tint(color)
+            Text(detail).font(.caption).foregroundStyle(.secondary)
+            if elapsed == nil {
+                Text(language.text("Check device clock", "Verifique o relógio do aparelho")).foregroundStyle(.red)
+            }
+            Button(language.text("Start next set", "Iniciar próxima série"), action: next)
+                .buttonStyle(.borderedProminent)
+                .disabled(elapsed == nil)
+                .accessibilityIdentifier("rest-next")
+        }
+        .padding(14)
+        .background(color.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func formatTime(_ value: Int) -> String {
+        String(format: "%02d:%02d", value / 60, value % 60)
+    }
 }
 
 private struct WorkoutHistoryScreen: View {
