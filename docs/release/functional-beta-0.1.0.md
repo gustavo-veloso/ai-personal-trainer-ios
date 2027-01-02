@@ -6,6 +6,10 @@ Version 0.0.1 (build 1) validated installation and launch on the owner's physica
 
 This candidate has the same registered bundle ID, app name, app icon and iOS 17.0 target. It adds the version and build number only to the approved functional app. Keep all personal data on the device. No AI-generated plan, cloud sync, telemetry, external tester or public release. Do not claim App Store approval or device compatibility beyond actual evidence. Xcode 26.3 is retained from the passing CI; Apple reported an SDK requirement for future deliveries (track the notice before its deadline).
 
+## Simulator CI correction
+
+The first two attempts of [functional preparation CI](https://github.com/gustavo-veloso/ai-personal-trainer-ios/actions/runs/53224815764) passed the release-policy and TrainerCore tests, but XCTest timed out at different UI queries on the Intel runner. The second attempt passed goal persistence and the version check, then timed out while tapping the workout add button. This is consistent with a simulator responsiveness problem; it does not establish the root cause or device behavior. Use an Apple silicon macOS runner and wait for simulator boot completion before running the same full UI test class. Keep the unsigned device archive and all release gates mandatory. No automatic retries or signing are introduced. A new CI run and independent review are required.
+
 ## Release gates (no release authorization in this document)
 
 1. Pass Functional beta preparation CI (synthetic release policy, TrainerCore, UI on simulator, and unsigned arm64 device archive). Obtain independent review of the exact release PR head and separate owner approval to merge.
