@@ -6,6 +6,8 @@ import TrainerCore
 struct ContentView: View {
     @Environment(\.modelContext) private var context
     @State private var state = ProfileState()
+    @State private var workoutState = WorkoutState()
+    @State private var selectedTab = 0
     @State private var loaded = false
     @State private var loadFailed = false
     @State private var saveFailed = false
@@ -21,15 +23,17 @@ struct ContentView: View {
     var body: some View {
         Group {
             if loaded {
-                TabView {
+                TabView(selection: $selectedTab) {
                     NavigationStack { today }
-                        .tabItem { Label(language.text("Today", "Hoje"), systemImage: "house") }
+                        .tabItem { Label(language.text("Today", "Hoje"), systemImage: "house") }.tag(0)
+                    NavigationStack { WorkoutHomeView(state: workoutState, profile: state, save: commitWorkout) }
+                        .tabItem { Label(language.text("Workout", "Treino"), systemImage: "figure.strengthtraining.traditional") }.tag(1)
                     NavigationStack { CatalogView(language: language) }
-                        .tabItem { Label(language.text("Exercises", "Exercícios"), systemImage: "dumbbell") }
+                        .tabItem { Label(language.text("Exercises", "Exercícios"), systemImage: "dumbbell") }.tag(2)
                     NavigationStack {
                         GoalsView(history: state.goals, language: language, activate: activate, archive: archive)
                     }
-                    .tabItem { Label(language.text("Goals", "Objetivos"), systemImage: "target") }
+                    .tabItem { Label(language.text("Goals", "Objetivos"), systemImage: "target") }.tag(3)
                     NavigationStack {
                         ProfileView(state: state) { preferences in
                             var next = state
@@ -37,7 +41,7 @@ struct ContentView: View {
                             commit(next)
                         }
                     }
-                    .tabItem { Label(language.text("Profile", "Perfil"), systemImage: "person.crop.circle") }
+                    .tabItem { Label(language.text("Profile", "Perfil"), systemImage: "person.crop.circle") }.tag(4)
                 }
                 .tint(accent)
             } else if loadFailed {
@@ -100,6 +104,15 @@ struct ContentView: View {
                 }
                 .padding(18)
                 .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 20))
+                Button {
+                    selectedTab = 1
+                } label: {
+                    Label(workoutState.active == nil ? language.text("Prepare a workout", "Preparar treino") :
+                          language.text("Resume workout", "Retomar treino"), systemImage: "play.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("today-workout")
                 Text(buildLabel).font(.caption).foregroundStyle(.secondary)
                     .accessibilityIdentifier("build-version")
             }
@@ -116,6 +129,7 @@ struct ContentView: View {
                 let unit: WeightUnit = Locale.current.region?.identifier == "US" ? .lb : .kg
                 state = ProfileState(preferences: UserPreferences(language: language, weightUnit: unit))
             }
+            workoutState = try WorkoutPersistence.load(context)
             loadFailed = false
             loaded = true
         } catch { loadFailed = true }
@@ -126,6 +140,14 @@ struct ContentView: View {
             try ProfilePersistence.save(next, in: context)
             state = next
         } catch { saveFailed = true }
+    }
+
+    private func commitWorkout(_ next: WorkoutState) -> Bool {
+        do {
+            try WorkoutPersistence.save(next, in: context)
+            workoutState = next
+            return true
+        } catch { saveFailed = true; return false }
     }
 
     private func activate(_ kind: GoalKind, _ priorities: Set<MuscleGroup>, _ details: String) {
