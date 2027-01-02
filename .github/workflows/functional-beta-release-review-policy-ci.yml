@@ -1,0 +1,45 @@
+# Secret-free CI for the isolated Functional beta release review policy PR.
+name: Functional beta release review policy CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: functional-beta-release-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  policy-tests:
+    if: >-
+      github.repository == 'gustavo-veloso/ai-personal-trainer-ios' &&
+      github.actor == 'gustavo-veloso' &&
+      github.triggering_actor == 'gustavo-veloso' &&
+      github.event.pull_request.user.login == 'gustavo-veloso' &&
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'chore/functional-beta-release-review-policy' 
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out exact PR head
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Test review policy with synthetic data
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED_HEAD" ]]
+          command -v jq >/dev/null
+          python3 -m unittest discover -s tests/review -p "test_functional_beta_release_review_policy.py" -v
