@@ -44,8 +44,8 @@ class ReleaseIdentityTests(unittest.TestCase):
     def test_project_configures_release_identity(self):
         project = (ROOT / "AITrainer.xcodeproj/project.pbxproj").read_text()
         self.assertEqual(project.count('INFOPLIST_KEY_CFBundleDisplayName = "Upplus.ai";'), 2)
-        self.assertEqual(project.count("MARKETING_VERSION = 0.0.1;"), 2)
-        self.assertEqual(project.count("CURRENT_PROJECT_VERSION = 1;"), 2)
+        self.assertEqual(project.count("MARKETING_VERSION = 0.1.0;"), 2)
+        self.assertEqual(project.count("CURRENT_PROJECT_VERSION = 2;"), 2)
         self.assertEqual(project.count("ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;"), 2)
         self.assertIn("Resources/Assets.xcassets;", project)
         for language in ("en", "pt-BR"):

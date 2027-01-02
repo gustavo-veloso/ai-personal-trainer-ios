@@ -97,20 +97,21 @@ def check_profile(profile, identities, bundle_id, team_id, profile_name, now=Non
     return uuid
 
 
-def check_archive(root, entitlements, certificate, profile, bundle_id, team_id):
+def check_archive(root, entitlements, certificate, profile, bundle_id, team_id, release="bootstrap"):
     archive = read_plist(root / "Info.plist")
     require(archive.get("ApplicationProperties", {}).get("ApplicationPath") == APP_PATH,
             "Expected an iOS application archive")
-    check_app(root / "Products" / APP_PATH, entitlements, certificate, profile, bundle_id, team_id)
+    check_app(root / "Products" / APP_PATH, entitlements, certificate, profile, bundle_id, team_id, release)
 
 
-def check_app(app, entitlements, certificate, profile, bundle_id, team_id):
+def check_app(app, entitlements, certificate, profile, bundle_id, team_id, release="bootstrap"):
+    version, build = {"bootstrap": ("0.0.1", "1"), "functional": ("0.1.0", "2")}[release]
     info = read_plist(app / "Info.plist")
     expected = {
         "CFBundleIdentifier": bundle_id,
-        "CFBundleShortVersionString": "0.0.1",
+        "CFBundleShortVersionString": version,
         "CFBundleDisplayName": "Upplus.ai",
-        "CFBundleVersion": "1",
+        "CFBundleVersion": build,
         "MinimumOSVersion": "17.0",
         "CFBundleSupportedPlatforms": ["iPhoneOS"],
         "UIDeviceFamily": [1],
@@ -140,6 +141,7 @@ def main():
     parser.add_argument("--app", type=Path)
     parser.add_argument("--entitlements", type=Path)
     parser.add_argument("--certificate", type=Path)
+    parser.add_argument("--release", choices=["bootstrap", "functional"], default="bootstrap")
     args = parser.parse_args()
     try:
         bundle_id = os.environ["APPLE_BUNDLE_ID"]
@@ -152,11 +154,11 @@ def main():
             print(uuid)
         elif args.mode == "archive":
             check_archive(args.archive, read_plist(args.entitlements),
-                          args.certificate.read_bytes(), profile, bundle_id, team_id)
+                          args.certificate.read_bytes(), profile, bundle_id, team_id, args.release)
             print("Signed archive metadata, entitlements and certificate verified.")
         else:
             check_app(args.app, read_plist(args.entitlements),
-                      args.certificate.read_bytes(), profile, bundle_id, team_id)
+                      args.certificate.read_bytes(), profile, bundle_id, team_id, args.release)
             print("Exported app metadata, entitlements and certificate verified.")
     except (OSError, KeyError, ValueError, TypeError, AttributeError, plistlib.InvalidFileException):
         # Do not expose input values, filenames, certificate subjects or exception data.

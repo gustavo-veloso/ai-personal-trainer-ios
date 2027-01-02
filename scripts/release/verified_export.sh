@@ -39,7 +39,7 @@ mkdir "$work/export-certs"
 ) || fail 'Could not extract the exported signing certificate.'
 python3 scripts/release/check_signing.py app --app "$app" \
     --profile "$work/profile.plist" --identities "$work/identities.txt" \
-    --entitlements "$work/export-entitlements.plist" --certificate "$work/export-certs/codesign0"
+    --entitlements "$work/export-entitlements.plist" --certificate "$work/export-certs/codesign0" --release "$release_identity"
 xcrun lipo "$app/AITrainer" -verify_arch arm64 >/dev/null 2>&1 ||
     fail 'Exported executable does not contain arm64.'
 stage 'Local internal-only IPA verified.'
