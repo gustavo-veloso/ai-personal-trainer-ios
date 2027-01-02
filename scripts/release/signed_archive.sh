@@ -6,6 +6,8 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
 fi
 set -euo pipefail
 umask 077
+release_identity="${release_identity:-bootstrap}"
+[[ "$release_identity" == bootstrap || "$release_identity" == functional ]] || exit 1
 : "${RUNNER_TEMP:?}" "${APPLE_DISTRIBUTION_P12_BASE64:?}" "${APPLE_DISTRIBUTION_P12_PASSWORD:?}" "${APPLE_PROFILE_BASE64:?}"
 : "${APPLE_BUNDLE_ID:?}" "${APPLE_TEAM_ID:?}" "${APPLE_PROFILE_NAME:?}" "${DEVELOPER_DIR:?}"
 # Keep input secrets in this shell, not in subprocess environments.
@@ -90,7 +92,7 @@ codesign -d --entitlements :- "$app" > "$work/entitlements.plist" 2>/dev/null \
 python3 scripts/release/check_signing.py archive \
     --archive "$archive" --profile "$work/profile.plist" \
     --identities "$work/identities.txt" --entitlements "$work/entitlements.plist" \
-    --certificate "$work/codesign0"
+    --certificate "$work/codesign0" --release "$release_identity"
 xcrun lipo "$app/AITrainer" -verify_arch arm64 >/dev/null 2>&1 \
     || fail 'The device executable does not contain arm64.'
 stage 'Signed device archive verified.'

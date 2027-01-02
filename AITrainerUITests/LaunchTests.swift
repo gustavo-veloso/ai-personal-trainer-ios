@@ -10,8 +10,8 @@ final class LaunchTests: XCTestCase {
         XCTAssertEqual(title.label, "Upplus.ai")
         let build = app.staticTexts["build-version"]
         XCTAssertTrue(build.exists)
-        XCTAssertTrue(build.label.contains("0.0.1"))
-        XCTAssertTrue(build.label.contains("(build 1)"))
+        XCTAssertTrue(build.label.contains("0.1.0"))
+        XCTAssertTrue(build.label.contains("(build 2)"))
     }
 
     func testGoalPersistsAfterRelaunchAndCatalogNavigation() {

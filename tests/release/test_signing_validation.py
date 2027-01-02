@@ -119,6 +119,14 @@ class SigningTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_archive(root, {**self.entitlements, "get-task-allow": True},
                               CERT, self.profile, BUNDLE_ID, TEAM)
+            with self.assertRaises(ValueError):
+                check_archive(root, self.entitlements, CERT, self.profile, BUNDLE_ID, TEAM, "functional")
+            functional = dict(info, CFBundleShortVersionString="0.1.0", CFBundleVersion="2")
+            (app / "Info.plist").write_bytes(plistlib.dumps(functional))
+            check_archive(root, self.entitlements, CERT, self.profile, BUNDLE_ID, TEAM, "functional")
+            with self.assertRaises(ValueError):
+                check_archive(root, self.entitlements, CERT, self.profile, BUNDLE_ID, TEAM)
+            (app / "Info.plist").write_bytes(plistlib.dumps(info))
             (app / "Assets.car").unlink()
             with self.assertRaises(ValueError):
                 check_archive(root, self.entitlements, CERT, self.profile, BUNDLE_ID, TEAM)

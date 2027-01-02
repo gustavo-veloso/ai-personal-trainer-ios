@@ -187,7 +187,9 @@ class InternalExportTests(unittest.TestCase):
         cases = ("valid", "signing_only", "export_failure", "no_internal_option", "missing_asset",
                  "wrong_metadata", "wrong_profile", "wrong_signature", "wrong_certificate", "wrong_arch",
                  "upload_valid", "upload_validation_failure", "upload_failure", "upload_no_internal_option",
-                 "upload_wrong_profile", "upload_denied", "upload_bad_key_id", "upload_wrong_sha")
+                 "upload_wrong_profile", "upload_denied", "upload_bad_key_id", "upload_wrong_sha",
+                 "functional_export_valid", "functional_export_denied", "upload_functional_valid",
+                 "upload_functional_legacy_confirmation", "upload_functional_wrong_identity")
         for case in cases:
             with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
@@ -198,7 +200,10 @@ class InternalExportTests(unittest.TestCase):
                     tool = bin_dir/name
                     tool.write_text(MOCK, encoding="utf-8")
                     tool.chmod(0o700)
-                for name, data in (("profile", PROFILE), ("info", INFO), ("entitlements", ENTITLEMENTS)):
+                info = INFO
+                if "functional" in case and case != "upload_functional_wrong_identity":
+                    info = dict(INFO, CFBundleShortVersionString="0.1.0", CFBundleVersion="2")
+                for name, data in (("profile", PROFILE), ("info", info), ("entitlements", ENTITLEMENTS)):
                     (root/name).write_bytes(plistlib.dumps(data))
                 (root/"cert").write_bytes(CERT)
                 installed = home/"Library/Developer/Xcode/UserData/Provisioning Profiles"/(UUID+".mobileprovision")
@@ -213,6 +218,13 @@ class InternalExportTests(unittest.TestCase):
                            CERT=str(root/"cert"), INSTALLED=str(installed),
                            IDENTITIES=f'1) {fingerprint(CERT)} "Apple Distribution: Synthetic"')
                 script = "validate_signing.sh" if case == "signing_only" else "validate_export.sh"
+                if case.startswith("functional_export"):
+                    env.update(GITHUB_ACTIONS="true", GITHUB_REPOSITORY="gustavo-veloso/ai-personal-trainer-ios",
+                               GITHUB_REF="refs/heads/main", GITHUB_EVENT_NAME="workflow_dispatch",
+                               GITHUB_ACTOR="gustavo-veloso", GITHUB_TRIGGERING_ACTOR="gustavo-veloso",
+                               GITHUB_RUN_ATTEMPT="1", CONFIRMATION="EXPORT_FUNCTIONAL_BUILD_2_ONLY",
+                               EXPECTED_SHA="b"*40 if case == "functional_export_denied" else "a"*40,
+                               GITHUB_SHA="a"*40)
                 if case.startswith("upload_"):
                     script = "upload_internal.sh"
                     env.update(GITHUB_ACTIONS="true", GITHUB_REPOSITORY="gustavo-veloso/ai-personal-trainer-ios",
@@ -224,26 +236,29 @@ class InternalExportTests(unittest.TestCase):
                                ASC_API_KEY_ID="../invalid" if case == "upload_bad_key_id" else "TESTKEY001",
                                ASC_API_ISSUER_ID="00000000-0000-4000-8000-000000000001",
                                ASC_API_PRIVATE_KEY="synthetic-upload-key")
+                    if "functional" in case and case != "upload_functional_legacy_confirmation":
+                        env["CONFIRMATION"] = "UPLOAD_FUNCTIONAL_INTERNAL_ONLY_BUILD_2"
                 run = subprocess.run(["bash", "scripts/release/"+script], cwd=ROOT, env=env,
                                      capture_output=True, text=True)
-                self.assertEqual(run.returncode == 0, case in ("valid", "signing_only", "upload_valid"),
+                self.assertEqual(run.returncode == 0, case in ("valid", "signing_only", "upload_valid", "functional_export_valid", "upload_functional_valid"),
                                  run.stdout+run.stderr)
                 self.assertNotIn("synthetic-password", run.stdout+run.stderr)
                 self.assertNotIn("synthetic-upload-key", run.stdout+run.stderr)
                 self.assertEqual(list(runner.iterdir()), [])
                 self.assertFalse(installed.exists())
-                if case in ("upload_denied", "upload_bad_key_id", "upload_wrong_sha"):
+                if case in ("upload_denied", "upload_bad_key_id", "upload_wrong_sha", "functional_export_denied"):
                     self.assertFalse((root/"events").exists())
                     continue
                 log = (root/"events").read_text().splitlines()
-                self.assertEqual(log.count("xcrun:--upload-app"), int(case in ("upload_valid", "upload_failure")))
+                self.assertEqual(log.count("xcrun:--upload-app"), int(case in ("upload_valid", "upload_failure", "upload_functional_valid")))
                 self.assertEqual(log.count("xcrun:--validate-app"), int(case in (
-                    "upload_valid", "upload_validation_failure", "upload_failure")))
+                    "upload_valid", "upload_validation_failure", "upload_failure", "upload_functional_valid")))
                 if "xcrun:--upload-app" in log:
                     self.assertLess(log.index("xcrun:--validate-app"), log.index("xcrun:--upload-app"))
                 self.assertIn("security:delete-keychain", log)
                 self.assertIn("xcodebuild:archive", log)
-                self.assertEqual("xcodebuild:export" in log, case not in ("signing_only", "no_internal_option", "upload_no_internal_option"))
+                self.assertEqual("xcodebuild:export" in log, case not in ("signing_only", "no_internal_option", "upload_no_internal_option",
+                    "upload_functional_legacy_confirmation", "upload_functional_wrong_identity"))
                 if case == "valid":
                     self.assertIn("Local internal-only IPA verified", run.stdout)
 

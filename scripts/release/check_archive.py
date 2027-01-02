@@ -4,7 +4,8 @@ import plistlib
 from pathlib import Path
 
 
-def verify_archive(root: Path) -> None:
+def verify_archive(root: Path, release="bootstrap") -> None:
+    version, build = {"bootstrap": ("0.0.1", "1"), "functional": ("0.1.0", "2")}[release]
     relative = "Applications/AITrainer.app"
     with (root / "Info.plist").open("rb") as stream:
         archive = plistlib.load(stream)
@@ -15,9 +16,9 @@ def verify_archive(root: Path) -> None:
         info = plistlib.load(stream)
     expected = {
         "CFBundleIdentifier": "com.gustavoveloso.aipersonaltrainer",
-        "CFBundleShortVersionString": "0.0.1",
+        "CFBundleShortVersionString": version,
         "CFBundleDisplayName": "Upplus.ai",
-        "CFBundleVersion": "1",
+        "CFBundleVersion": build,
         "MinimumOSVersion": "17.0",
         "CFBundleSupportedPlatforms": ["iPhoneOS"],
         "UIDeviceFamily": [1],
@@ -39,12 +40,13 @@ def verify_archive(root: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
+    parser.add_argument("--release", choices=["bootstrap", "functional"], default="bootstrap")
     args = parser.parse_args()
     try:
-        verify_archive(args.archive)
+        verify_archive(args.archive, args.release)
     except (OSError, ValueError, TypeError, AttributeError, plistlib.InvalidFileException) as exc:
         parser.exit(1, f"Archive validation failed: {exc}\n")
-    print("Archive metadata verified: registered bundle ID, version 0.0.1 (1), iOS 17.0, iPhoneOS.")
+    print("Archive metadata verified: registered bundle ID, expected release identity, iOS 17.0, iPhoneOS.")
 
 
 if __name__ == "__main__":

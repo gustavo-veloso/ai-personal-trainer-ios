@@ -39,6 +39,19 @@ class ArchiveTests(unittest.TestCase):
     def test_valid_unsigned_archive(self):
         verify_archive(self.root)
 
+    def test_functional_identity_and_legacy_isolation(self):
+        with self.assertRaises(ValueError):
+            verify_archive(self.root, "functional")
+        self.info.update(CFBundleShortVersionString="0.1.0", CFBundleVersion="2")
+        self.write_info()
+        verify_archive(self.root, "functional")
+        with self.assertRaises(ValueError):
+            verify_archive(self.root)
+        self.info["CFBundleVersion"] = "1"
+        self.write_info()
+        with self.assertRaises(ValueError):
+            verify_archive(self.root, "functional")
+
     def test_wrong_metadata(self):
         for key, invalid in (
             ("CFBundleIdentifier", "com.other.app"),

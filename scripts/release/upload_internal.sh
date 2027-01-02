@@ -9,11 +9,15 @@ umask 077
     "${GITHUB_ACTOR:-}" == gustavo-veloso &&
     "${GITHUB_TRIGGERING_ACTOR:-}" == gustavo-veloso &&
     "${GITHUB_RUN_ATTEMPT:-}" == 1 &&
-    "${CONFIRMATION:-}" == UPLOAD_INTERNAL_ONLY_BUILD_1 &&
+    ( "${CONFIRMATION:-}" == UPLOAD_INTERNAL_ONLY_BUILD_1 || "${CONFIRMATION:-}" == UPLOAD_FUNCTIONAL_INTERNAL_ONLY_BUILD_2 ) &&
     "${OWNER_ONLY_CONFIRMED:-}" == 'true' &&
     "${EXPECTED_SHA:-}" =~ ^[0-9a-f]{40}$ &&
     "${EXPECTED_SHA:-}" == "${GITHUB_SHA:-}" ]] ||
     { echo 'Owner-only upload authorization missing.' >&2; exit 1; }
+release_identity=bootstrap
+if [[ "$CONFIRMATION" == UPLOAD_FUNCTIONAL_INTERNAL_ONLY_BUILD_2 ]]; then
+    release_identity=functional
+fi
 : "${ASC_API_PRIVATE_KEY:?}" "${ASC_API_KEY_ID:?}" "${ASC_API_ISSUER_ID:?}"
 [[ "$ASC_API_KEY_ID" =~ ^[A-Z0-9]{10}$ &&
     "$ASC_API_ISSUER_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] ||
